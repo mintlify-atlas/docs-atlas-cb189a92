@@ -1,0 +1,72 @@
+---
+title: "Upload book"
+description: "Upload an EPUB file and add it to the library"
+---
+
+Uploads an EPUB file, parses its metadata and chapters, stores them in the database, and starts AI indexing as a background task.
+
+```
+POST /api/books/upload
+```
+
+## Request
+
+Send the file as `multipart/form-data`.
+
+<ParamField body="file" type="file" required>
+  The EPUB file to upload. The file must have a `.epub` extension or a `Content-Type` of `application/epub+zip`. Any other format is rejected with a `400` error.
+</ParamField>
+
+## Response fields
+
+Returns `201 Created` on success.
+
+<ResponseField name="id" type="string">
+  UUID assigned to the newly created book.
+</ResponseField>
+
+<ResponseField name="title" type="string">
+  Title extracted from the EPUB metadata.
+</ResponseField>
+
+<ResponseField name="author" type="string">
+  Author extracted from the EPUB metadata.
+</ResponseField>
+
+<ResponseField name="cover_path" type="string | null">
+  Filesystem path where the extracted cover image was saved, or `null` if the EPUB has no cover.
+</ResponseField>
+
+<ResponseField name="message" type="string">
+  Confirmation message. Always `"Book uploaded successfully. AI indexing started in the background."`
+</ResponseField>
+
+## AI indexing
+
+After the book record is committed to the database, a background task begins embedding the book's content into the Qdrant vector store. This enables the AI query endpoint to retrieve semantically relevant passages. The upload response is returned immediately — indexing continues after the response is sent.
+
+## Example request
+
+```bash
+curl -X POST http://localhost:8000/api/books/upload \
+  -F "file=@/path/to/book.epub"
+```
+
+## Example response
+
+```json
+{
+  "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+  "title": "The Great Gatsby",
+  "author": "F. Scott Fitzgerald",
+  "cover_path": "/data/covers/a1b2c3d4.jpg",
+  "message": "Book uploaded successfully. AI indexing started in the background."
+}
+```
+
+## Error codes
+
+| Status | Description |
+|---|---|
+| `400 Bad Request` | File is not an EPUB (wrong extension or MIME type), or the file could not be parsed |
+| `500 Internal Server Error` | File storage failure or unexpected server error |

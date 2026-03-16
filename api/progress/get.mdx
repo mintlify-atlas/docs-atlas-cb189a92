@@ -1,0 +1,93 @@
+---
+title: "Get reading progress"
+description: "Retrieve the current reading position and completion percentage for a book"
+---
+
+Returns the stored reading progress for a book, including the current location, completion percentage, current chapter, and when the book was last read.
+
+If no progress record exists yet, default values are returned (`current_location: 1`, `completion_percentage: 0.0`).
+
+```
+GET /api/progress/{book_id}
+```
+
+## Request parameters
+
+<ParamField path="book_id" type="string" required>
+  The UUID of the book.
+</ParamField>
+
+## Response fields
+
+<ResponseField name="book_id" type="string">
+  UUID of the book.
+</ResponseField>
+
+<ResponseField name="current_location" type="integer">
+  Current reading location. `1` if the book has not been started.
+</ResponseField>
+
+<ResponseField name="completion_percentage" type="float">
+  Percentage of the book read (0.0–100.0).
+</ResponseField>
+
+<ResponseField name="current_chapter" type="object | null">
+  The chapter the reader is currently in, or `null` if location cannot be resolved to a chapter.
+
+  <Expandable title="properties">
+    <ResponseField name="id" type="string">
+      Chapter UUID.
+    </ResponseField>
+
+    <ResponseField name="title" type="string">
+      Chapter title.
+    </ResponseField>
+
+    <ResponseField name="order" type="integer">
+      Zero-based order index within the book.
+    </ResponseField>
+
+    <ResponseField name="start_location" type="integer">
+      First location number covered by this chapter.
+    </ResponseField>
+
+    <ResponseField name="end_location" type="integer">
+      Last location number covered by this chapter.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="last_read_at" type="string | null">
+  ISO 8601 timestamp of the last reading session, or `null` if never read.
+</ResponseField>
+
+## Example request
+
+```bash
+curl http://localhost:8000/api/progress/a1b2c3d4-e5f6-7890-abcd-ef1234567890
+```
+
+## Example response
+
+```json
+{
+  "book_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+  "current_location": 1632,
+  "completion_percentage": 42.5,
+  "current_chapter": {
+    "id": "c1d2e3f4-0000-0000-0000-000000000004",
+    "title": "Chapter 4",
+    "order": 3,
+    "start_location": 1428,
+    "end_location": 1891
+  },
+  "last_read_at": "2024-11-01T18:30:00"
+}
+```
+
+## Error codes
+
+| Status | Description |
+|---|---|
+| `404 Not Found` | No book with the given `book_id` exists |
+| `500 Internal Server Error` | Unexpected server error |

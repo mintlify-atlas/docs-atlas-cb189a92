@@ -1,0 +1,86 @@
+---
+title: "List books"
+description: "Return a paginated list of all books in the library"
+---
+
+Returns all books stored in the library along with their reading progress summaries.
+
+```
+GET /api/books/
+```
+
+## Request parameters
+
+<ParamField query="skip" type="integer">
+  Number of records to skip for pagination. Defaults to `0`.
+</ParamField>
+
+<ParamField query="limit" type="integer">
+  Maximum number of books to return. Defaults to `100`.
+</ParamField>
+
+## Response fields
+
+<ResponseField name="books" type="array">
+  Array of book summary objects.
+
+  <Expandable title="properties">
+    <ResponseField name="id" type="string">
+      Unique identifier for the book (UUID).
+    </ResponseField>
+
+    <ResponseField name="title" type="string">
+      Title of the book.
+    </ResponseField>
+
+    <ResponseField name="author" type="string">
+      Author of the book.
+    </ResponseField>
+
+    <ResponseField name="cover_path" type="string">
+      Filesystem path to the cover image. Use `GET /api/books/cover/{book_id}` to fetch it.
+    </ResponseField>
+
+    <ResponseField name="completion_percentage" type="float">
+      Reading completion percentage (0.0–100.0).
+    </ResponseField>
+
+    <ResponseField name="last_read_at" type="string | null">
+      ISO 8601 timestamp of when the book was last opened, or `null` if never read.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="total" type="integer">
+  Total number of books returned in this response.
+</ResponseField>
+
+## Example request
+
+```bash
+curl http://localhost:8000/api/books/
+```
+
+## Example response
+
+```json
+{
+  "books": [
+    {
+      "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      "title": "The Great Gatsby",
+      "author": "F. Scott Fitzgerald",
+      "cover_path": "/data/covers/a1b2c3d4.jpg",
+      "completion_percentage": 42.5,
+      "last_read_at": "2024-11-01T18:30:00"
+    }
+  ],
+  "total": 1
+}
+```
+
+## Error codes
+
+| Status | Description |
+|---|---|
+| `500 Internal Server Error` | Failed to query the database |

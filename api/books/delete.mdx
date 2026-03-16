@@ -1,0 +1,43 @@
+---
+title: "Delete book"
+description: "Remove a book and all associated data from the library"
+---
+
+Permanently deletes a book and all data associated with it, including the original EPUB file, extracted content, cover image, and Qdrant vector embeddings.
+
+```
+DELETE /api/books/{book_id}
+```
+
+## Request parameters
+
+<ParamField path="book_id" type="string" required>
+  The UUID of the book to delete.
+</ParamField>
+
+## Response
+
+Returns `204 No Content` on success. The response body is empty.
+
+## What gets deleted
+
+| Resource | Details |
+|---|---|
+| EPUB file | The original uploaded `.epub` file |
+| Cover image | The extracted cover image file |
+| Content directory | The directory containing all chapter HTML files |
+| Qdrant embeddings | All vector embeddings for the book in the AI index |
+| Database records | The `Book`, all `Chapter` rows, and `ReadingProgress` rows (cascaded) |
+
+## Example request
+
+```bash
+curl -X DELETE http://localhost:8000/api/books/a1b2c3d4-e5f6-7890-abcd-ef1234567890
+```
+
+## Error codes
+
+| Status | Description |
+|---|---|
+| `404 Not Found` | No book with the given `book_id` exists |
+| `500 Internal Server Error` | Unexpected server error |

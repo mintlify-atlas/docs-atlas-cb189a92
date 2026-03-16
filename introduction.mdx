@@ -1,0 +1,93 @@
+---
+title: "Introduction"
+description: "MeReader is a local LLM-powered EPUB e-reader that lets you ask AI questions about your books — without sending your data to the cloud."
+---
+
+## What is MeReader?
+
+MeReader combines a full-featured EPUB reader with a privacy-first AI reading assistant. You upload your EPUB files, read them in a clean interface, and ask questions about the content — all powered by a locally running language model via [Ollama](https://ollama.ai).
+
+The AI assistant is context-aware: it only answers questions based on what you've already read, so it never spoils plot points or events that come later in the book.
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Get MeReader running in under 5 minutes
+  </Card>
+  <Card title="Reading guide" icon="book-open" href="/guides/reading">
+    Learn how to navigate and read your EPUB books
+  </Card>
+  <Card title="AI assistant" icon="sparkles" href="/guides/ai-assistant">
+    Ask questions about your books with the AI panel
+  </Card>
+  <Card title="API reference" icon="code" href="/api/overview">
+    Explore the full REST API
+  </Card>
+</CardGroup>
+
+## Key features
+
+<CardGroup cols={2}>
+  <Card title="100% local" icon="lock">
+    All LLM inference runs on your machine via Ollama. Your books and conversations never leave your device.
+  </Card>
+  <Card title="Spoiler-free AI" icon="eye-slash">
+    The AI assistant is bounded by your reading progress — it won't reveal content you haven't reached yet.
+  </Card>
+  <Card title="Hybrid search" icon="magnifying-glass">
+    Answers are grounded using a hybrid BM25 + vector search pipeline with Qdrant, giving accurate and relevant responses.
+  </Card>
+  <Card title="Desktop app" icon="desktop">
+    Available as a native desktop application via Tauri for macOS, Windows, and Linux.
+  </Card>
+  <Card title="Reading themes" icon="sun">
+    Switch between light, sepia, and dark themes for comfortable reading in any environment.
+  </Card>
+  <Card title="Progress tracking" icon="chart-line">
+    Your reading position is saved automatically and restored when you reopen a book.
+  </Card>
+</CardGroup>
+
+## How it works
+
+When you upload an EPUB file, MeReader:
+
+1. Parses the book metadata and chapter structure
+2. Extracts and stores chapter content on disk
+3. Chunks the text and generates vector embeddings via Ollama in the background
+4. Indexes chunks in a local Qdrant vector database alongside a BM25 keyword index
+
+When you ask a question, the system:
+
+1. Embeds your query and retrieves relevant passages using both vector and BM25 search
+2. Filters results to only include content up to your current reading location
+3. Reranks results using the LLM for relevance
+4. Generates a grounded, spoiler-free answer using the retrieved passages as context
+
+## Architecture overview
+
+```
+┌─────────────────┐         ┌──────────────────────┐
+│  Vue.js + Tauri  │ ──────▶ │  FastAPI Backend       │
+│  (Frontend)      │         │  (Python)             │
+└─────────────────┘         └──────────┬───────────┘
+                                        │
+                   ┌────────────────────┼────────────────────┐
+                   ▼                    ▼                     ▼
+           ┌──────────────┐   ┌──────────────────┐   ┌─────────────┐
+           │  SQLite DB    │   │  Qdrant (vectors) │   │   Ollama    │
+           │  (metadata)   │   │  + BM25 index     │   │  (local LLM)│
+           └──────────────┘   └──────────────────┘   └─────────────┘
+```
+
+## Requirements
+
+| Component | Requirement |
+|-----------|-------------|
+| Python | 3.8 or higher |
+| Node.js | 16 or higher |
+| Ollama | Latest version with `llama3.2:3b` and `nomic-embed-text:latest` |
+| Disk space | Varies by library size + embedding storage |
+
+<Note>
+  MeReader requires Ollama to be installed and running locally. See the [quickstart guide](/quickstart) for full setup instructions.
+</Note>

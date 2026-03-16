@@ -1,0 +1,144 @@
+---
+title: "Desktop app"
+description: "Run MeReader as a native desktop application using Tauri"
+---
+
+MeReader ships with a [Tauri](https://tauri.app) wrapper that packages the Vue.js frontend as a native desktop application. The desktop app opens in a standalone window without requiring a browser, and uses native OS file dialogs for picking EPUB files.
+
+## What the desktop app provides
+
+<CardGroup cols={2}>
+  <Card title="Native window" icon="monitor">
+    MeReader opens as a first-class desktop window (1200×800 by default, resizable, min 800×600) with a proper application icon and title.
+  </Card>
+  <Card title="Native file dialogs" icon="folder-open">
+    The EPUB file picker uses the OS-native open dialog rather than a browser file input, filtered to `.epub` files only.
+  </Card>
+  <Card title="No browser required" icon="ban">
+    Users don't need to open a browser or navigate to a localhost URL. The app launches directly.
+  </Card>
+  <Card title="Cross-platform" icon="globe">
+    Tauri supports macOS, Windows, and Linux. The same codebase builds native installers for all three platforms.
+  </Card>
+</CardGroup>
+
+<Note>
+The desktop app is a frontend-only wrapper. The Python backend still needs to run separately — the Tauri app communicates with it over `http://localhost:8000`.
+</Note>
+
+## Requirements
+
+Before building or running the desktop app, make sure you have:
+
+- [Node.js](https://nodejs.org) 16 or later
+- [Rust](https://www.rust-lang.org/tools/install) (required by Tauri)
+- Tauri CLI (`cargo install tauri-cli` or via `npm`)
+- The frontend dependencies installed (`npm install` in `frontend/`)
+
+## Development mode
+
+To run the desktop app in development mode with hot-reload:
+
+<Steps>
+  <Step title="Start the backend">
+    In a separate terminal, start the Python backend:
+
+    ```bash
+    cd backend
+    source venv/bin/activate
+    python -m app.api.main
+    ```
+
+    The backend must be running at `http://localhost:8000` before opening the desktop app.
+  </Step>
+  <Step title="Start the Tauri dev window">
+    In the `frontend/` directory, run:
+
+    ```bash
+    npm run tauri
+    ```
+
+    This runs `npm run dev` first (which starts Vite at `http://localhost:5173`) and then opens the Tauri window pointing at that dev server. Changes to Vue components trigger hot-reload in the window.
+
+    Alternatively, you can run the Vite dev server and Tauri separately:
+
+    ```bash
+    # Terminal 1 — Vite
+    npm run dev
+
+    # Terminal 2 — Tauri (after Vite is ready)
+    npx tauri dev
+    ```
+  </Step>
+</Steps>
+
+## Building for production
+
+To produce a distributable installer:
+
+```bash
+cd frontend
+npm run tauri build
+```
+
+This runs `npm run build` first to produce the Vite production bundle in `dist/`, then Tauri compiles the Rust shell and packages everything into a platform-native installer:
+
+| Platform | Output |
+| --- | --- |
+| macOS | `.dmg` and `.app` bundle |
+| Windows | `.msi` and `.exe` installer |
+| Linux | `.deb`, `.AppImage`, and `.rpm` |
+
+Built artifacts are placed in `frontend/src-tauri/target/release/bundle/`.
+
+<Tip>
+To build only for the current platform's default format, use `npm run tauri build`. To target a specific format, use the Tauri CLI directly:
+
+```bash
+npx tauri build --target x86_64-apple-darwin
+```
+</Tip>
+
+## Application configuration
+
+The Tauri app is configured in `frontend/src-tauri/tauri.conf.json`. Key settings:
+
+| Setting | Value | Description |
+| --- | --- | --- |
+| `productName` | `MeReader` | App name shown in the window title and OS app switcher. |
+| `version` | `0.1.0` | App version included in the installer metadata. |
+| `identifier` | `com.mereader.app` | Unique bundle identifier used by macOS and Windows installers. |
+| `windows[0].width` | `1200` | Default window width on launch. |
+| `windows[0].height` | `800` | Default window height on launch. |
+| `windows[0].minWidth` | `800` | Minimum window width (the layout breaks below this). |
+| `windows[0].minHeight` | `600` | Minimum window height. |
+| `bundle.category` | `Education` | App Store / package manager category. |
+
+### Filesystem and network permissions
+
+Tauri restricts what the app can access by default. MeReader's allowlist is configured to:
+
+- **Read EPUB files** — `fs.readFile` is enabled, scoped to `**/*.epub` paths only
+- **Open dialogs** — `dialog.open` and `dialog.save` are enabled for the native file picker
+- **HTTP requests** — outbound requests are allowed only to `http://localhost:8000/*` (the backend)
+- **Path API** — enabled for resolving file paths (used to extract filenames from selected EPUB paths)
+
+<Warning>
+Do not set `allowlist.all` to `true`. This would grant the app unrestricted access to the filesystem and network, which is a security risk.
+</Warning>
+
+## Backend is separate
+
+The Tauri app does not bundle or auto-start the Python backend. Users need to start it manually before opening MeReader. For a more integrated experience, you can write a shell script that starts both:
+
+```bash
+#!/bin/bash
+# start-mereader.sh
+
+cd backend && source venv/bin/activate && python -m app.api.main &
+BACKEND_PID=$!
+
+cd frontend && npm run tauri
+
+kill $BACKEND_PID
+```

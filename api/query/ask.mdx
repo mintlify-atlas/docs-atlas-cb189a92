@@ -1,0 +1,118 @@
+---
+title: "Ask a question"
+description: "Ask the local LLM a question about a book using RAG"
+---
+
+Sends a natural-language question to the local Ollama LLM and returns an AI-generated answer grounded in the book's content. The AI is constrained to passages the reader has already encountered, based on their current reading progress.
+
+Ollama must be running locally before calling this endpoint.
+
+```
+POST /api/query/ask/{book_id}
+```
+
+## Request parameters
+
+<ParamField path="book_id" type="string" required>
+  The UUID of the book to query.
+</ParamField>
+
+## Request body
+
+<ParamField body="query" type="string" required>
+  The question to ask about the book.
+</ParamField>
+
+## Response fields
+
+<ResponseField name="response" type="string">
+  The AI-generated answer to the question.
+</ResponseField>
+
+<ResponseField name="query" type="string">
+  The original question as submitted.
+</ResponseField>
+
+<ResponseField name="book_id" type="string">
+  UUID of the book that was queried.
+</ResponseField>
+
+<ResponseField name="book_title" type="string">
+  Title of the book.
+</ResponseField>
+
+<ResponseField name="context_used" type="array">
+  Passages retrieved from the book that were used as context for the answer.
+
+  <Expandable title="properties">
+    <ResponseField name="text" type="string">
+      The passage text.
+    </ResponseField>
+
+    <ResponseField name="chapter_title" type="string">
+      Title of the chapter the passage is from.
+    </ResponseField>
+
+    <ResponseField name="location" type="integer">
+      Location number of the passage.
+    </ResponseField>
+
+    <ResponseField name="relevance_score" type="float">
+      Similarity score indicating how relevant this passage is to the query.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="location_boundary" type="integer">
+  The reading location up to which context was considered (the reader's current location).
+</ResponseField>
+
+<ResponseField name="progress_boundary" type="float">
+  The completion percentage at the time of the query.
+</ResponseField>
+
+## How it works
+
+1. The server verifies Ollama is running.
+2. It checks that the book exists and that the reader has started reading (a progress record must exist).
+3. Relevant passages are retrieved from the Qdrant vector store using the query, filtered to locations the reader has already passed.
+4. The retrieved passages and the question are sent to the local LLM via Ollama.
+5. The response is returned along with the context passages used.
+
+## Example request
+
+```bash
+curl -X POST http://localhost:8000/api/query/ask/a1b2c3d4-e5f6-7890-abcd-ef1234567890 \
+  -H "Content-Type: application/json" \
+  -d '{"query": "What is the significance of the green light?"}'
+```
+
+## Example response
+
+```json
+{
+  "response": "The green light at the end of Daisy's dock represents Gatsby's hopes and dreams...",
+  "query": "What is the significance of the green light?",
+  "book_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+  "book_title": "The Great Gatsby",
+  "context_used": [
+    {
+      "text": "He stretched out his arms toward the dark water in a trembling way...the green light...",
+      "chapter_title": "Chapter 1",
+      "location": 312,
+      "relevance_score": 0.91
+    }
+  ],
+  "location_boundary": 1632,
+  "progress_boundary": 42.5
+}
+```
+
+## Error codes
+
+| Status | Description |
+|---|---|
+| `400 Bad Request` | No reading progress found for the book — start reading before querying |
+| `404 Not Found` | No book with the given `book_id` exists |
+| `503 Service Unavailable` | Ollama is not running or not reachable |
+| `500 Internal Server Error` | Unexpected server error |

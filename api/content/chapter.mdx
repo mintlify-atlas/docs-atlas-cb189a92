@@ -1,0 +1,77 @@
+---
+title: "Get chapter content"
+description: "Fetch the HTML content of a specific chapter"
+---
+
+Returns the full HTML content of a single chapter, along with its location metadata.
+
+```
+GET /api/content/chapter/{book_id}/{chapter_id}
+```
+
+## Request parameters
+
+<ParamField path="book_id" type="string" required>
+  The UUID of the book.
+</ParamField>
+
+<ParamField path="chapter_id" type="string" required>
+  The UUID of the chapter.
+</ParamField>
+
+## Response fields
+
+<ResponseField name="book_id" type="string">
+  UUID of the book this chapter belongs to.
+</ResponseField>
+
+<ResponseField name="chapter_id" type="string">
+  UUID of the chapter.
+</ResponseField>
+
+<ResponseField name="title" type="string">
+  Chapter title.
+</ResponseField>
+
+<ResponseField name="order" type="integer">
+  Zero-based order index of this chapter within the book.
+</ResponseField>
+
+<ResponseField name="start_location" type="integer">
+  First location number covered by this chapter.
+</ResponseField>
+
+<ResponseField name="end_location" type="integer">
+  Last location number covered by this chapter.
+</ResponseField>
+
+<ResponseField name="content" type="string">
+  Full HTML content of the chapter as a string.
+</ResponseField>
+
+## Example request
+
+```bash
+curl http://localhost:8000/api/content/chapter/a1b2c3d4-e5f6-7890-abcd-ef1234567890/c1d2e3f4-0000-0000-0000-000000000001
+```
+
+## Example response
+
+```json
+{
+  "book_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+  "chapter_id": "c1d2e3f4-0000-0000-0000-000000000001",
+  "title": "Chapter 1",
+  "order": 0,
+  "start_location": 1,
+  "end_location": 427,
+  "content": "<html><body><p>In my younger and more vulnerable years...</p></body></html>"
+}
+```
+
+## Error codes
+
+| Status | Description |
+|---|---|
+| `404 Not Found` | Book or chapter not found, or chapter content file is missing |
+| `500 Internal Server Error` | Error reading chapter file |

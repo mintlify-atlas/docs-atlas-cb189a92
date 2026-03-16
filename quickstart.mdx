@@ -1,80 +1,174 @@
 ---
 title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+description: "Get MeReader up and running in under 5 minutes"
 ---
 
-## Get started in three steps
+## Prerequisites
 
-Get your documentation site running locally and make your first customization.
+Before you start, make sure you have the following installed:
 
-### Step 1: Set up your local environment
+| Requirement | Version | Purpose |
+|-------------|---------|---------|
+| Python | 3.8 or higher | Backend runtime |
+| Node.js | 16 or higher | Frontend tooling |
+| Ollama | Latest | Local LLM inference |
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+<Steps>
 
-### Step 2: Deploy your changes
+<Step title="Install Ollama">
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+Download and install Ollama from [ollama.ai](https://ollama.ai). Once installed, pull both models that MeReader requires — one for language generation and one for generating text embeddings.
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+```bash
+ollama pull llama3.2:3b
+ollama pull nomic-embed-text:latest
+```
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+<Note>
+  Model downloads can be several gigabytes. `llama3.2:3b` is approximately 2 GB and `nomic-embed-text:latest` is approximately 270 MB. Ensure you have enough disk space before pulling.
+</Note>
 
-### Step 3: Go live
+Verify Ollama is running after installation:
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+```bash
+ollama list
+```
+
+You should see both `llama3.2:3b` and `nomic-embed-text:latest` in the output. Ollama must be running at `http://localhost:11434` before you start the backend.
+
+</Step>
+
+<Step title="Set up the backend">
+
+Clone the MeReader repository and set up the Python backend.
+
+```bash
+git clone https://github.com/WhiteHades/mereader.git
+cd mereader
+```
+
+Create and activate a virtual environment:
+
+<CodeGroup>
+
+```bash macOS / Linux
+cd backend
+python -m venv venv
+source venv/bin/activate
+```
+
+```bash Windows
+cd backend
+python -m venv venv
+venv\Scripts\activate
+```
+
+</CodeGroup>
+
+Install the Python dependencies:
+
+```bash
+pip install -r requirements.txt
+```
+
+Start the backend server:
+
+```bash
+python -m app.api.main
+```
+
+The backend will start on `http://localhost:8000`. It also creates the necessary data directories (`data/uploads`, `data/contents`, `data/covers`, `data/qdrant`) on first run.
+
+<Tip>
+  Keep this terminal window open. The backend must remain running while you use MeReader.
+</Tip>
+
+<Warning>
+  If the backend fails to start, confirm your virtual environment is activated — you should see `(venv)` in your terminal prompt. If you're missing packages, re-run `pip install -r requirements.txt` inside the activated environment.
+</Warning>
+
+</Step>
+
+<Step title="Set up the frontend">
+
+Open a new terminal window, then navigate to the `frontend` directory from the repository root:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+The frontend development server will start, typically on `http://localhost:5173`. Open that URL in your browser.
+
+<Note>
+  The frontend is a Vue.js application served by Vite. If you want a native desktop experience instead, see the [desktop app guide](/guides/desktop-app) for instructions on building with Tauri.
+</Note>
+
+</Step>
+
+<Step title="Upload your first EPUB book">
+
+With both the backend and frontend running:
+
+1. Open the MeReader interface in your browser.
+2. Click the **Upload** button (or the upload area on the library page).
+3. Select an EPUB file from your computer.
+4. Wait for processing to complete.
+
+MeReader will parse the book's metadata and chapters, then index the content in the background using Qdrant and BM25. Depending on the size of your book, this may take a few moments.
+
+<Warning>
+  Only EPUB files are supported. PDF, MOBI, and other formats are not accepted.
+</Warning>
+
+Once processing finishes, your book will appear in the library with its cover image (if the EPUB includes one), title, and author.
+
+</Step>
+
+<Step title="Ask your first AI question">
+
+1. Open a book from your library and start reading.
+2. Navigate to a chapter you want to ask about.
+3. Open the **AI assistant** panel.
+4. Type a question about the content you've read and press **Ask**.
+
+The assistant uses your current reading position to determine context, so it only draws on content up to where you are in the book — it won't spoil later sections.
+
+<Tip>
+  Questions work best when they reference specific ideas, characters, or events from the text you've read. For example: "What is the main argument in this chapter?" or "Summarize the key events so far."
+</Tip>
+
+</Step>
+
+</Steps>
+
+## Configuration
+
+MeReader uses sensible defaults out of the box. If you need to change the Ollama URL or swap models, create a `.env` file in the `backend/` directory:
+
+```bash
+# backend/.env
+OLLAMA_BASE_URL=http://localhost:11434
+OLLAMA_LLM_MODEL=llama3.2:3b
+OLLAMA_EMBEDDING_MODEL=nomic-embed-text:latest
+```
+
+All settings are optional — omit any line to keep the default value. See the [configuration guide](/guides/configuration) for a full list of available settings.
 
 ## Next steps
 
-Now that you have your docs running, explore these key features:
-
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Reading guide" icon="book-open" href="/guides/reading">
+    Learn how to navigate chapters, change themes, and track your reading progress.
+  </Card>
+  <Card title="AI assistant" icon="sparkles" href="/guides/ai-assistant">
+    Get the most out of the AI reading assistant with tips on asking effective questions.
+  </Card>
+  <Card title="Desktop app" icon="desktop" href="/guides/desktop-app">
+    Build and install MeReader as a native desktop application with Tauri.
+  </Card>
+  <Card title="API reference" icon="code" href="/api/overview">
+    Integrate with MeReader programmatically using the REST API.
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>

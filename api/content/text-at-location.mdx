@@ -1,0 +1,71 @@
+---
+title: "Get text at location"
+description: "Extract a passage of plain text at a specific reading location"
+---
+
+Extracts a window of plain text from the book at a specific location. The location must fall within a known chapter.
+
+```
+GET /api/content/text-at-location/{book_id}/{location}
+```
+
+## Request parameters
+
+<ParamField path="book_id" type="string" required>
+  The UUID of the book.
+</ParamField>
+
+<ParamField path="location" type="integer" required>
+  The location number to extract text at.
+</ParamField>
+
+<ParamField query="context_size" type="integer">
+  Number of characters of context to return around the location. Defaults to `500`.
+</ParamField>
+
+## Response fields
+
+<ResponseField name="book_id" type="string">
+  UUID of the book.
+</ResponseField>
+
+<ResponseField name="chapter_id" type="string">
+  UUID of the chapter containing the location.
+</ResponseField>
+
+<ResponseField name="chapter_title" type="string">
+  Title of the chapter containing the location.
+</ResponseField>
+
+<ResponseField name="location" type="integer">
+  The location number that was requested.
+</ResponseField>
+
+<ResponseField name="text" type="string">
+  Extracted plain text passage of approximately `context_size` characters.
+</ResponseField>
+
+## Example request
+
+```bash
+curl "http://localhost:8000/api/content/text-at-location/a1b2c3d4-e5f6-7890-abcd-ef1234567890/250?context_size=300"
+```
+
+## Example response
+
+```json
+{
+  "book_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+  "chapter_id": "c1d2e3f4-0000-0000-0000-000000000001",
+  "chapter_title": "Chapter 1",
+  "location": 250,
+  "text": "In my younger and more vulnerable years my father gave me some advice that I've been turning over in my mind ever since."
+}
+```
+
+## Error codes
+
+| Status | Description |
+|---|---|
+| `404 Not Found` | Book not found, or no chapter covers the requested location, or chapter content file is missing |
+| `500 Internal Server Error` | Error reading chapter file |

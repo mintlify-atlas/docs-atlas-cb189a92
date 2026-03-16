@@ -1,0 +1,45 @@
+---
+title: "Get book image"
+description: "Fetch an image asset embedded in a book"
+---
+
+Serves an image file from the book's extracted content directory. Useful for rendering inline images referenced in chapter HTML. The endpoint tries several filename case permutations to handle inconsistencies in EPUB packaging.
+
+```
+GET /api/content/image/{book_id}/{image_name}
+```
+
+## Request parameters
+
+<ParamField path="book_id" type="string" required>
+  The UUID of the book.
+</ParamField>
+
+<ParamField path="image_name" type="string" required>
+  Filename of the image (e.g. `figure-01.jpg`). The server tries the exact name, lowercase, uppercase, and hyphen/underscore variants.
+</ParamField>
+
+## Response
+
+Returns the image file with the appropriate `Content-Type` header based on the file extension.
+
+| Extension | Content-Type |
+|---|---|
+| `.jpg` / `.jpeg` | `image/jpeg` |
+| `.png` | `image/png` |
+| `.gif` | `image/gif` |
+| `.svg` | `image/svg+xml` |
+
+## Example request
+
+```bash
+curl http://localhost:8000/api/content/image/a1b2c3d4-e5f6-7890-abcd-ef1234567890/figure-01.jpg \
+  --output figure-01.jpg
+```
+
+## Error codes
+
+| Status | Description |
+|---|---|
+| `404 Not Found` | Book not found, or image not found under any filename variant |
+| `500 Internal Server Error` | Unexpected server error |

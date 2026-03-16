@@ -1,0 +1,149 @@
+---
+title: "Frontend architecture"
+description: "Vue.js + Tauri frontend structure and components"
+---
+
+The MeReader frontend is a [Vue 3](https://vuejs.org/) application packaged as a desktop app with [Tauri](https://tauri.app/). It uses the Composition API throughout, with Vue Router for navigation and Pinia for state management.
+
+## Technology stack
+
+| Package | Version | Role |
+| --- | --- | --- |
+| `vue` | 3.5.x | UI framework |
+| `vue-router` | 4.5.x | Client-side routing |
+| `pinia` | 3.0.x | State management |
+| `@tauri-apps/api` | 1.6.x | Desktop OS integration |
+| `epubjs` | 0.3.x | EPUB rendering (available as dependency) |
+| `@heroicons/vue` | 2.2.x | Icon set |
+| `lodash` | 4.17.x | Utility functions |
+| `vite` | 6.3.x | Build tool |
+
+<Note>
+Although `epubjs` is listed as a dependency, MeReader's `ContentViewer` component renders chapter HTML served by the backend directly via `v-html`, rather than using epubjs to parse the EPUB client-side. The backend handles all EPUB parsing with `ebooklib`.
+</Note>
+
+## Entry point
+
+`src/main.js` creates the Vue app, registers the router and Pinia store, and mounts to `#app`:
+
+```javascript
+const app = createApp(App);
+app.use(router);
+app.use(pinia);
+app.mount('#app');
+```
+
+The router uses hash history (`createWebHashHistory`) — required for Tauri's embedded WebView which does not run a real HTTP server.
+
+## Routing
+
+Two routes are defined:
+
+| Path | Name | Component |
+| --- | --- | --- |
+| `/` | `library` | `LibraryView` |
+| `/reader/:id` | `reader` | `ReaderView` |
+
+A global `router.beforeEach` guard saves reading progress before navigating away from the reader. The `ReaderView` also exposes a `saveProgressBeforeLeaving()` method called by the guard.
+
+## State management
+
+A single Pinia store is defined in `src/services/themeStore.js`:
+
+```javascript
+export const useThemeStore = defineStore('theme', () => {
+  const theme = ref('dark'); // 'dark' | 'light' | 'sepia'
+
+  function setTheme(newTheme) {
+    theme.value = newTheme;
+    document.body.className = /* class string */;
+  }
+
+  return { theme, setTheme };
+});
+```
+
+The store defaults to the dark theme on initialisation. `App.vue` reads `themeStore.theme` and applies the corresponding CSS class (`theme-dark`, `theme-sepia`, or none for light) to the root `<div>` and `document.body`.
+
+## Components and views
+
+### `App.vue`
+
+The root component. Wraps `<router-view>` in a fade transition. Reads `themeStore` to apply theme classes. On mount it calls `themeStore.setTheme('dark')` to enforce the default.
+
+### `LibraryView`
+
+Displays the book library grid. Handles EPUB file upload via a file input, sends it to `POST /api/books/upload` using `FormData`, and refreshes the library list. Books are fetched from `GET /api/books/`.
+
+### `ReaderView`
+
+The primary reading interface. Responsibilities:
+
+- Fetches book details from `GET /api/books/<id>` on mount.
+- Loads saved reading progress from `GET /api/progress/<id>`.
+- Renders the `ContentViewer` component, passing `bookId`, `initialLocation`, and the current `theme`.
+- Shows/hides a table of contents panel (left slide-in) and an AI query panel (right slide-in).
+- Provides chapter navigation (prev/next) and theme switching buttons in a floating controls bar.
+- Displays reading completion percentage (e.g., `18%`).
+- Submits AI queries to `POST /api/query/ask/<book_id>` and displays the response with supporting passages.
+
+#### Progress auto-save
+
+ReaderView debounces progress saves with a 2-second timeout. Every time `ContentViewer` emits a `locationChanged` event, the timeout is reset:
+
+```javascript
+function saveProgress(location) {
+  if (saveProgressTimeout.value) {
+    clearTimeout(saveProgressTimeout.value);
+  }
+  saveProgressTimeout.value = setTimeout(() => {
+    saveReadingProgress(location, readingProgress.value);
+  }, 2000);
+}
+```
+
+This prevents flooding the backend with requests while the user is actively scrolling. Progress is also saved immediately when navigating away, via `saveProgressBeforeLeaving()`.
+
+### `ContentViewer`
+
+A custom reading component (`src/components/ContentViewer.vue`). It does not use epubjs directly; instead it fetches pre-processed chapter HTML from the backend and renders it with `v-html`.
+
+Key responsibilities:
+
+- Fetches book structure from `GET /api/books/<bookId>` to get chapter list and total locations.
+- Fetches chapter HTML from `GET /api/content/chapter/<bookId>/<chapterId>`.
+- Rewrites relative `<img>` `src` attributes to point to `GET /api/content/image/<bookId>/<filename>`.
+- Maps scroll position to a location integer using chapter `start_location`/`end_location` boundaries. Scroll position is calculated proportionally: `location = start_location + chapterLength × scrollPercentage`.
+- Emits `locationChanged` events on scroll (throttled to 150ms) with the current location, chapter ID, and progress percentage.
+- Supports keyboard navigation: `ArrowRight` / `ArrowLeft` move between chapters; `Space` scrolls down one page or advances to the next chapter when at the bottom.
+- Applies theme classes (`dark`, `light`, `sepia`) to the content container when the `theme` prop changes.
+
+### `apiService`
+
+`src/services/apiService.js` is a lightweight service object with `getBooks()` and `uploadBook()` methods. Both call `fetch()` against `http://localhost:8000/api`. The rest of the API calls (content, progress, queries) are made directly with `fetch()` in the view components.
+
+## Backend communication
+
+All API calls use the native browser `fetch()` API. The base URL is hardcoded to `http://localhost:8000/api` in both `apiService.js` and the view components. There is no Axios or other HTTP library.
+
+```javascript
+const API_BASE_URL = 'http://localhost:8000/api';
+```
+
+<Info>
+Because the Tauri WebView runs as a local file context, CORS is required on the backend. The backend enables `allow_origins=["*"]` to permit requests from the Tauri WebView origin.
+</Info>
+
+## Tauri integration
+
+The application is built and distributed as a native desktop app using `@tauri-apps/cli` and `@tauri-apps/api`. Tauri wraps the Vite-built web app in a native OS window. The `"tauri"` script in `package.json` invokes the Tauri CLI for building and development:
+
+```json
+"scripts": {
+  "dev": "vite",
+  "build": "vite build",
+  "tauri": "tauri"
+}
+```
+
+Tauri provides access to native OS capabilities (file system, system tray, window management) via its API, though the current frontend primarily uses standard web APIs and communicates with the backend over HTTP rather than Tauri IPC.

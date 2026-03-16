@@ -1,0 +1,72 @@
+---
+title: "Managing your library"
+description: "Upload, browse, and organize your EPUB book collection"
+---
+
+The library is the home screen of MeReader. It shows all your uploaded books as a grid of cover cards and lets you add or remove books.
+
+## Uploading a book
+
+<Steps>
+  <Step title="Open the file picker">
+    Click the **Add Book** button in the top-right corner of the library header. This opens a native file dialog filtered to `.epub` files only.
+  </Step>
+  <Step title="Select an EPUB file">
+    Navigate to the EPUB file you want to add and confirm the selection. Only a single file can be selected at a time.
+  </Step>
+  <Step title="Wait for processing">
+    The library shows a loading state while the file is uploaded to the backend. The backend extracts the cover image, chapter structure, and full text content. A loading spinner is displayed until the process completes.
+  </Step>
+  <Step title="Book appears in the grid">
+    Once uploaded, the book card appears in the library grid. The card shows the cover image (or an auto-generated colored placeholder with initials if no cover is embedded), the title, and the author name.
+  </Step>
+</Steps>
+
+<Warning>
+Only `.epub` files are supported. Other formats (PDF, MOBI, AZW, etc.) are not accepted and will fail with an upload error.
+</Warning>
+
+## Background AI indexing
+
+After a book is uploaded, MeReader indexes its content for AI search in the background. This process:
+
+- Splits the book text into overlapping chunks (400 characters each, with 100-character overlap by default)
+- Generates vector embeddings for each chunk using `nomic-embed-text` via Ollama
+- Stores the embeddings in a local Qdrant vector database
+- Builds a BM25 keyword index cached to disk
+
+Indexing happens asynchronously — you can start reading immediately, but AI queries may return fewer results until indexing is complete. Indexing speed depends on book length and your hardware.
+
+<Note>
+Indexing requires Ollama to be running with the `nomic-embed-text:latest` model pulled. If Ollama is unavailable at upload time, AI search will not work for that book until the index is built.
+</Note>
+
+## Browsing your library
+
+Books are displayed in a responsive grid. Each card shows:
+
+- **Cover image** — extracted from the EPUB, or a colored placeholder with the book's initials if no cover is present
+- **Title** — truncated to two lines if long
+- **Author** — shown below the title in a smaller, muted style
+- **Progress badge** — a percentage shown in the bottom-right corner of the cover when you've started reading (only shown when progress > 0)
+
+Hovering over a card adds a subtle 3D tilt effect. Click any card to open the book in the reader.
+
+## Reading progress in the library
+
+The progress badge on each book card reflects `completion_percentage` stored in the reading progress record. It updates automatically after each reading session. Cards with no reading history show no badge.
+
+## Deleting a book
+
+<Note>
+Book deletion is handled through the backend API. When a book is deleted, the backend removes:
+- The original EPUB file from `data/uploads/`
+- The extracted cover image from `data/covers/`
+- The parsed content from `data/contents/`
+- All vector embeddings from Qdrant for that book
+- The SQLite database record including reading progress
+</Note>
+
+## Empty library state
+
+If no books have been uploaded yet, the library shows an empty state with a book illustration, a short message, and an **Add Your First Book** button that opens the same file picker as the header button.

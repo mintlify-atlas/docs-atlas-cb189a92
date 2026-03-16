@@ -1,0 +1,243 @@
+---
+title: "Common issues"
+description: "Solutions to frequently encountered problems with MeReader"
+---
+
+<AccordionGroup>
+  <Accordion title="Backend won't start">
+    **Symptoms:** Running `python -m app.api.main` fails immediately, or the terminal shows an import error or `ModuleNotFoundError`.
+
+    **Cause 1 — Virtual environment not activated**
+
+    The backend dependencies are installed inside a virtual environment. If you run Python outside of it, the required packages are not available.
+
+    ```bash
+    # Linux / macOS
+    source venv/bin/activate
+
+    # Windows
+    venv\Scripts\activate
+    ```
+
+    After activation, your prompt should show `(venv)`. Then start the backend:
+
+    ```bash
+    python -m app.api.main
+    ```
+
+    **Cause 2 — Missing dependencies**
+
+    If you skipped the install step or the `requirements.txt` has changed since you last installed:
+
+    ```bash
+    pip install -r requirements.txt
+    ```
+
+    **Cause 3 — Python version too old**
+
+    MeReader requires Python 3.8 or newer. Check your version:
+
+    ```bash
+    python --version
+    ```
+
+    If you see `Python 2.x` or `Python 3.7.x` or earlier, install a supported version and recreate the virtual environment.
+  </Accordion>
+
+  <Accordion title="Frontend errors / blank page">
+    **Symptoms:** The browser or Tauri window shows a blank page, a white screen, or JavaScript errors in the browser console.
+
+    **Cause 1 — Corrupted or missing `node_modules`**
+
+    Delete the existing `node_modules` directory and reinstall:
+
+    ```bash
+    cd frontend
+    rm -rf node_modules
+    npm install
+    npm run dev
+    ```
+
+    **Cause 2 — Vite port conflict**
+
+    Vite defaults to port `5173`. If another process is using that port, the dev server either fails to start or starts on a different port. Check the terminal output for the actual URL after running `npm run dev`.
+
+    To free the port:
+
+    ```bash
+    # Linux / macOS — find and kill the process on port 5173
+    lsof -ti :5173 | xargs kill
+    ```
+
+    **Cause 3 — Backend not running**
+
+    The frontend makes API calls to the FastAPI backend. If the backend is not running, you will see `ERR_CONNECTION_REFUSED` errors in the browser console or CORS-related errors. Start the backend first:
+
+    ```bash
+    cd backend
+    source venv/bin/activate
+    python -m app.api.main
+    ```
+
+    Then reload the frontend.
+  </Accordion>
+
+  <Accordion title="Upload fails">
+    **Symptoms:** Dragging or selecting a file to upload returns an error, or the upload completes but the book does not appear in the library.
+
+    **Cause 1 — Wrong file format**
+
+    MeReader only accepts EPUB files. The backend checks both the file extension (`.epub`) and the MIME type (`application/epub+zip`). Uploading a PDF, MOBI, or any other format returns a `400 Bad Request` with the message:
+
+    > "Only EPUB files are supported"
+
+    Convert your book to EPUB using a tool such as Calibre before uploading.
+
+    **Cause 2 — Corrupted EPUB file**
+
+    If the file passes the format check but upload still fails with a `400` or `500` error, the EPUB may be malformed or have a non-standard internal structure that the parser cannot handle. Try opening the file in an EPUB reader such as Calibre to verify it is valid. If it opens correctly there, file a bug report with the book title and the error from the backend logs.
+  </Accordion>
+
+  <Accordion title="AI questions return no answer">
+    **Symptoms:** Submitting a question to the AI panel returns an empty response, a generic error, or the message "Ollama is currently unavailable."
+
+    **Cause 1 — Ollama is not running**
+
+    The query endpoint checks Ollama's status before processing any question. If Ollama is not running, it returns `503 Service Unavailable`.
+
+    Start Ollama:
+
+    ```bash
+    ollama serve
+    ```
+
+    Verify it is reachable:
+
+    ```bash
+    curl http://localhost:11434/api/version
+    ```
+
+    **Cause 2 — No reading progress saved yet**
+
+    The AI assistant requires at least one saved reading progress entry to establish the location boundary. If you just uploaded a book and haven't opened it yet, the query will fail with:
+
+    > "No reading progress found for this book. Please start reading first."
+
+    Open the book in the reader so that an initial progress record is created, then ask your question.
+
+    **Cause 3 — Book embeddings not yet complete**
+
+    Embeddings are generated in a background task after upload. If the task is still running, Qdrant has no vectors for the book and search returns empty results. The LLM receives no context and may return an empty or unhelpful response.
+
+    Wait for the background task to finish, then retry your question.
+
+    **Cause 4 — Embedding model not pulled**
+
+    The embedding model (`nomic-embed-text:latest`) must be pulled separately from the LLM. If it hasn't been pulled, the background embedding task fails silently and no vectors are stored.
+
+    ```bash
+    ollama pull nomic-embed-text:latest
+    ```
+
+    After pulling the model, re-trigger embedding by deleting and re-uploading the book, or by clearing the Qdrant data for that book.
+  </Accordion>
+
+  <Accordion title="Slow AI responses">
+    **Symptoms:** Questions take a long time to return an answer — sometimes 30 seconds or more.
+
+    **Cause 1 — LLM running on CPU**
+
+    If your machine does not have a compatible GPU or Ollama is not configured to use it, all inference runs on the CPU. This is significantly slower. Check whether Ollama is using GPU acceleration:
+
+    ```bash
+    ollama ps
+    ```
+
+    If the output shows `100% CPU`, inference is CPU-only. Refer to the [Ollama documentation](https://ollama.com) for GPU setup instructions for your platform.
+
+    Switching to a smaller model also helps:
+
+    ```bash
+    ollama pull llama3.2:1b
+    ```
+
+    Then set `OLLAMA_LLM_MODEL=llama3.2:1b` in the backend `.env` file and restart the backend.
+
+    **Cause 2 — Large book with many retrieved passages**
+
+    MeReader retrieves up to 25 passages as final context (`FINAL_CONTEXT_LIMIT`) and packs them into a prompt capped at 5,000 tokens (`MAX_CONTEXT_TOKENS`). Longer context means more tokens for the LLM to process and a slower response.
+
+    **Cause 3 — Query expansion and reranking**
+
+    For result sets over 10 items (`RERANK_TRIGGER_LIMIT`), the pipeline makes an additional LLM call to rerank results before generating the final answer. Query expansion also adds one LLM call to generate alternative phrasings of your question. Each of these adds latency. Both steps fail gracefully — if they are too slow on your hardware, the original query and unranked results are used as fallback.
+  </Accordion>
+
+  <Accordion title="Cover image not showing">
+    **Symptoms:** The book appears in the library but shows a placeholder instead of a cover image. Or the cover image was visible before and is now broken.
+
+    **Cause 1 — EPUB has no embedded cover**
+
+    Not all EPUB files include a cover image. If no cover was found during parsing, `cover_path` is `null` in the database. The cover endpoint (`GET /api/books/cover/{book_id}`) returns `404 Not Found` in this case.
+
+    This is expected behaviour. There is currently no way to add a cover image manually after upload.
+
+    **Cause 2 — Cover file missing from disk**
+
+    If the EPUB did have a cover at upload time but the file has since been deleted from `data/covers/`, the endpoint also returns `404`. This can happen if the data directory was cleaned up or moved manually.
+
+    <Warning>
+      Do not manually modify or delete files inside `data/uploads/`, `data/contents/`, or `data/covers/`. Use the delete book API (`DELETE /api/books/{book_id}`) to cleanly remove a book and all its associated files.
+    </Warning>
+  </Accordion>
+
+  <Accordion title="Reading progress not saving">
+    **Symptoms:** Your position in the book resets to the beginning when you reopen it, or progress percentage does not update.
+
+    **Cause 1 — Backend not running when saving**
+
+    Reading progress is persisted by sending a request to the backend. If the backend is not running at the time the save fires, the request fails silently in the frontend and progress is lost.
+
+    Make sure the backend is running before opening a book:
+
+    ```bash
+    cd backend
+    source venv/bin/activate
+    python -m app.api.main
+    ```
+
+    **Cause 2 — Save timing**
+
+    Progress is saved automatically 2 seconds after a page turn. If you close the app immediately after turning a page (within that 2-second window), the final position may not be written. This is a known limitation. Avoid closing the app immediately after the last page turn.
+  </Accordion>
+
+  <Accordion title="Qdrant errors on startup">
+    **Symptoms:** The backend starts but logs show Qdrant-related errors such as `Failed to load collection` or `Storage corrupted`. Vector search does not work and AI queries return empty results.
+
+    **Cause 1 — Directory permission issue**
+
+    The backend creates `data/qdrant/` automatically on startup, but if the directory was created by a different user or with restricted permissions, Qdrant cannot write to it.
+
+    Fix permissions:
+
+    ```bash
+    chmod -R u+rw data/qdrant
+    ```
+
+    Then restart the backend.
+
+    **Cause 2 — Corrupted Qdrant storage**
+
+    If the backend was killed unexpectedly during a write operation (for example, during embedding), the Qdrant storage files can become corrupted. The only safe recovery is to delete the storage and re-embed all books.
+
+    <Warning>
+      This deletes all stored vectors. Every book will need to be re-indexed before the AI assistant works again.
+    </Warning>
+
+    ```bash
+    # Stop the backend first
+    rm -rf data/qdrant
+    ```
+
+    Restart the backend. The `data/qdrant` directory is recreated automatically. To re-index a book, delete and re-upload it, or trigger re-embedding by removing its BM25 cache files from `data/bm25_cache/` and re-uploading — Qdrant skips books that already have vectors, so a clean Qdrant store is required for re-indexing to run.
+  </Accordion>
+</AccordionGroup>

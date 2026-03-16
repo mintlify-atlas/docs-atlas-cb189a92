@@ -1,0 +1,97 @@
+---
+title: "AI assistant"
+description: "Ask questions about your books using the built-in AI assistant"
+---
+
+MeReader includes an AI assistant that answers questions about the book you're reading. It is scoped strictly to what you've read so far — it won't reveal plot points or events beyond your current position in the book.
+
+## How it works
+
+When you submit a question, the backend runs a multi-stage retrieval pipeline to find the most relevant passages from the content you've already read, then passes those passages to a locally-running LLM via Ollama to generate a response.
+
+The pipeline uses:
+
+- **BM25 keyword search** — traditional full-text search over indexed book chunks
+- **Vector search** (Qdrant) — semantic similarity search using `nomic-embed-text` embeddings
+- **Query expansion** — the LLM generates 2 alternative phrasings of your question to broaden retrieval
+- **LLM reranking** — for larger result sets, a second LLM call scores each passage for relevance before the final answer is generated
+
+All retrieval is filtered by a location boundary derived from your current reading position, so content from chapters you haven't reached yet is excluded.
+
+<Note>
+Everything runs locally. Your book content and queries never leave your machine.
+</Note>
+
+## Opening the AI panel
+
+In the reader, hover over the bottom of the screen to reveal the floating controls, then click the **sparkles icon** (the rightmost icon before the theme buttons). The AI panel slides in from the right side of the screen.
+
+To close it, click the sparkles icon again, click the X in the panel header, or click anywhere outside the panel.
+
+## Asking a question
+
+<Steps>
+  <Step title="Type your question">
+    Click the text area in the AI panel labeled "Ask a question about the book..." and type your question. The text area expands as you type (up to 240px tall).
+  </Step>
+  <Step title="Submit">
+    Press **Ctrl+Enter** or click the **send icon** (paper airplane) button below the text area. The button shows a loading spinner while the query is being processed.
+  </Step>
+  <Step title="Read the response">
+    The AI response appears below the input. It is formatted as plain text with preserved line breaks. The response reflects only facts from the book up to your current reading location.
+  </Step>
+  <Step title="Review relevant passages">
+    Below the response, a "Relevant Passages" section shows the excerpts the AI used to generate its answer. Each passage displays:
+    - The chapter title it came from
+    - A relevance score badge (e.g., `78%`)
+    - The excerpt text
+
+    Click the chevron toggle to collapse or expand this section.
+  </Step>
+  <Step title="Clear and ask again">
+    Click the **X icon** button next to the send button to clear the current question and response, then type a new question.
+  </Step>
+</Steps>
+
+## Understanding relevance scores
+
+Each passage in the "Relevant Passages" section has a color-coded relevance badge:
+
+| Score | Color | Meaning |
+| --- | --- | --- |
+| > 80% | Secondary accent | Highly relevant |
+| 50–80% | Primary accent | Moderately relevant |
+| < 50% | Muted | Lower relevance |
+
+The score is a normalized combination of BM25, vector similarity, and reranking signals.
+
+## Spoiler-free guarantee
+
+The AI is designed to never reveal information beyond your current position in the book. The backend calculates a location boundary from your `current_location` and `completion_percentage`, and all Qdrant and BM25 queries are filtered to exclude content past that boundary.
+
+The system prompt explicitly instructs the model:
+
+> "NEVER reveal or allude to any plot points, character developments, or events occurring beyond the user's reading progress marker."
+
+If the answer to your question genuinely isn't available in the content you've read, the assistant will say so directly rather than guessing or drawing on outside knowledge.
+
+## Limitations
+
+<Warning>
+The AI assistant requires Ollama to be running locally with compatible models pulled. If Ollama is not running, queries will fail with a connection error.
+</Warning>
+
+<AccordionGroup>
+  <Accordion title="The AI says it can't answer my question">
+    This usually means the relevant content hasn't been reached in your reading yet, or the passages retrieved didn't contain enough information to answer confidently. Try reading further and asking again.
+  </Accordion>
+  <Accordion title="Responses are slow">
+    Response time depends on your hardware and the LLM model in use. The default model is `llama3.2:3b`. Smaller models like `llama3.2:1b` are faster but less accurate. See the [configuration guide](/guides/configuration) to switch models.
+  </Accordion>
+  <Accordion title="The AI mentions things I haven't read yet">
+    This should not happen under normal use. If it does, check that reading progress is being saved correctly — the location boundary relies on an up-to-date `current_location` value in the database.
+  </Accordion>
+  <Accordion title="Query expansion or reranking errors appear in logs">
+    These steps fail gracefully. If query expansion fails, the original query is used. If reranking fails, the unranked results are used. The response may be less precise, but the assistant will still answer.
+  </Accordion>
+</AccordionGroup>

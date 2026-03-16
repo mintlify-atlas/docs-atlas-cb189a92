@@ -1,0 +1,77 @@
+---
+title: "Get chapter by location"
+description: "Resolve a location number to the chapter that contains it"
+---
+
+Finds the chapter that contains a given location number. If no chapter directly covers the location, the closest preceding chapter is returned. Falls back to the first chapter if needed.
+
+```
+GET /api/content/chapter-by-location/{book_id}/{location}
+```
+
+## Request parameters
+
+<ParamField path="book_id" type="string" required>
+  The UUID of the book.
+</ParamField>
+
+<ParamField path="location" type="integer" required>
+  The location number to resolve.
+</ParamField>
+
+## Response fields
+
+<ResponseField name="id" type="string">
+  UUID of the resolved chapter.
+</ResponseField>
+
+<ResponseField name="title" type="string">
+  Chapter title.
+</ResponseField>
+
+<ResponseField name="order" type="integer">
+  Zero-based order index of this chapter within the book.
+</ResponseField>
+
+<ResponseField name="start_location" type="integer">
+  First location number covered by this chapter.
+</ResponseField>
+
+<ResponseField name="end_location" type="integer">
+  Last location number covered by this chapter.
+</ResponseField>
+
+<ResponseField name="location_in_chapter" type="integer">
+  Offset of the requested location from the chapter's `start_location`.
+</ResponseField>
+
+<ResponseField name="total_locations_in_chapter" type="integer">
+  Total number of locations in this chapter (`end_location - start_location + 1`).
+</ResponseField>
+
+## Example request
+
+```bash
+curl http://localhost:8000/api/content/chapter-by-location/a1b2c3d4-e5f6-7890-abcd-ef1234567890/250
+```
+
+## Example response
+
+```json
+{
+  "id": "c1d2e3f4-0000-0000-0000-000000000001",
+  "title": "Chapter 1",
+  "order": 0,
+  "start_location": 1,
+  "end_location": 427,
+  "location_in_chapter": 249,
+  "total_locations_in_chapter": 427
+}
+```
+
+## Error codes
+
+| Status | Description |
+|---|---|
+| `404 Not Found` | Book not found, or book has no chapters |
+| `500 Internal Server Error` | Unexpected server error |

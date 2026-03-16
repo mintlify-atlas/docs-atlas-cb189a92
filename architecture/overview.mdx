@@ -1,0 +1,122 @@
+---
+title: "Architecture overview"
+description: "How MeReader's components fit together"
+---
+
+MeReader is a local-first EPUB reader powered by a local LLM. All processing — book parsing, embedding, vector search, and AI query answering — happens on your machine. No data leaves your device.
+
+## System diagram
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                    Tauri Desktop App                        │
+│  ┌───────────────────────────────────────────────────────┐  │
+│  │              Vue.js 3 Frontend                        │  │
+│  │  LibraryView ──► ReaderView ──► ContentViewer         │  │
+│  │                      │                                │  │
+│  │               AI Panel (query UI)                     │  │
+│  └──────────────────────┬────────────────────────────────┘  │
+└─────────────────────────┼───────────────────────────────────┘
+                          │ HTTP fetch() to localhost:8000
+┌─────────────────────────▼───────────────────────────────────┐
+│                  FastAPI Backend                             │
+│                                                             │
+│  /api/books   /api/content   /api/progress   /api/query     │
+│                                                             │
+│  ┌────────────┐  ┌──────────────┐  ┌──────────────────────┐ │
+│  │BookService │  │EmbeddingService│ │    RAGService        │ │
+│  │(EPUB parse)│  │(chunk+embed) │  │(retrieve+rerank+gen) │ │
+│  └─────┬──────┘  └──────┬───────┘  └──────────┬───────────┘ │
+│        │                │                     │             │
+│  ┌─────▼──────┐  ┌──────▼───────┐  ┌──────────▼───────────┐ │
+│  │   SQLite   │  │    Qdrant    │  │    BM25 index cache  │ │
+│  │ (metadata) │  │(vec embeddings)│ │  (data/bm25_cache/)  │ │
+│  └────────────┘  └──────────────┘  └──────────────────────┘ │
+└──────────────────────────┬──────────────────────────────────┘
+                           │ HTTP to localhost:11434
+┌──────────────────────────▼──────────────────────────────────┐
+│                  Ollama (local LLM server)                   │
+│                                                             │
+│   nomic-embed-text (embeddings)   llama3.2:3b (chat/rank)   │
+└─────────────────────────────────────────────────────────────┘
+```
+
+## Four main components
+
+<CardGroup cols={2}>
+  <Card title="Vue.js + Tauri frontend" icon="monitor">
+    A Vue 3 desktop application packaged with Tauri. Handles the library view, EPUB rendering, reading progress, and the AI query panel. Communicates with the backend over HTTP on `localhost:8000`.
+  </Card>
+  <Card title="FastAPI backend" icon="server">
+    A Python FastAPI server exposing four route groups. Responsible for EPUB parsing, content serving, reading progress persistence, and orchestrating RAG queries.
+  </Card>
+  <Card title="Qdrant vector database" icon="database">
+    A local Qdrant instance storing 768-dimensional embeddings for every book chunk. Supports filtered similarity search constrained to the user's current reading position.
+  </Card>
+  <Card title="Ollama LLM" icon="cpu">
+    A locally-running Ollama server providing two models: `nomic-embed-text` for generating embeddings during book ingestion and query time, and `llama3.2:3b` (configurable) for query expansion, reranking, and final answer generation.
+  </Card>
+</CardGroup>
+
+## Data flow
+
+### Book upload and ingestion
+
+<Steps>
+  <Step title="Upload">
+    The frontend sends the EPUB file to `POST /api/books/upload`. The backend saves the file to `data/uploads/`.
+  </Step>
+  <Step title="Parsing">
+    `BookService` reads the EPUB using `ebooklib`, extracts metadata (title, author, ISBN, publisher, language, description, publication year), extracts the cover image, and splits the book into chapters. Each chapter is saved as an HTML file in `data/contents/<book_id>/`. Locations are calculated at 1000 characters per location unit.
+  </Step>
+  <Step title="Database record">
+    A `Book` record is written to SQLite with all metadata fields and file paths. `Chapter` records are created for each chapter, each with `start_location` and `end_location` values.
+  </Step>
+  <Step title="Embedding (background task)">
+    A FastAPI background task calls `EmbeddingService.embed_book_content()`. Each chapter's text is chunked into 400-character chunks with 100-character overlap, then each chunk is embedded via Ollama (`nomic-embed-text`) and stored in Qdrant. A BM25 keyword index is also built and saved to disk. Location-span summaries are embedded and stored separately with `content_type=summary`.
+  </Step>
+</Steps>
+
+### Query answering
+
+<Steps>
+  <Step title="Query received">
+    The frontend sends `POST /api/query/ask/<book_id>` with the user's question text.
+  </Step>
+  <Step title="Location boundary">
+    The backend reads the user's `ReadingProgress` record and computes a location boundary — the maximum location index for which content can be retrieved. This enforces spoiler-free responses.
+  </Step>
+  <Step title="Retrieval">
+    The RAG pipeline runs BM25 keyword search, vector similarity search, summary vector search, and expanded-query vector searches — all filtered to the location boundary.
+  </Step>
+  <Step title="Reranking and context">
+    Results are deduplicated, score-normalized, and optionally reranked by the LLM. The top passages are assembled into a context string.
+  </Step>
+  <Step title="Generation">
+    The context and question are sent to Ollama (`llama3.2:3b`) with a detailed system prompt. The generated response and the supporting passages are returned to the frontend.
+  </Step>
+</Steps>
+
+## Storage layout
+
+```
+data/
+├── mereader.db          # SQLite database (books, chapters, reading progress)
+├── qdrant/              # Qdrant vector store (local persistence)
+├── uploads/             # Original EPUB files
+├── contents/            # Parsed chapter HTML files and book images
+│   └── <book_id>/
+│       ├── chapter_1.html
+│       ├── chapter_2.html
+│       └── cover.jpg (if found)
+├── covers/              # Extracted cover images (JPEG)
+└── bm25_cache/          # BM25 index files (.pkl) and metadata (.json)
+    ├── <book_id>_bm25.pkl
+    └── <book_id>_metadata.json
+```
+
+## Further reading
+
+- [Backend architecture](/architecture/backend) — FastAPI setup, service layer, API routes, and data models
+- [Frontend architecture](/architecture/frontend) — Vue 3 component structure, state management, and Tauri integration
+- [RAG pipeline](/architecture/rag-pipeline) — Detailed breakdown of every retrieval and generation step

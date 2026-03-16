@@ -1,0 +1,154 @@
+---
+title: "Configuration"
+description: "Configure MeReader's backend settings using environment variables"
+---
+
+MeReader's backend is configured through environment variables. All settings have sensible defaults and work out of the box for a local setup. Create a `.env` file in the `backend/` directory to override any of them.
+
+## Setting up a .env file
+
+```bash
+# backend/.env
+OLLAMA_LLM_MODEL=llama3.2:3b
+OLLAMA_BASE_URL=http://localhost:11434
+```
+
+The backend uses `pydantic-settings` and reads the `.env` file automatically on startup. Environment variables set in the shell take precedence over the `.env` file.
+
+## Ollama settings
+
+These control which locally-running Ollama instance and models MeReader uses.
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `OLLAMA_BASE_URL` | `http://localhost:11434` | Base URL of the Ollama API server. Change this if you run Ollama on a different host or port. |
+| `OLLAMA_LLM_MODEL` | `llama3.2:3b` | Model used for AI assistant responses and query expansion/reranking. Must be pulled in Ollama before use. |
+| `OLLAMA_EMBEDDING_MODEL` | `nomic-embed-text:latest` | Model used to generate vector embeddings for book chunks and queries. Produces 768-dimensional vectors. |
+
+### Alternative LLM models
+
+The following models are listed as alternatives in the default config and are known to work:
+
+<Tabs>
+  <Tab title="llama3.2:3b (default)">
+    ```bash
+    OLLAMA_LLM_MODEL=llama3.2:3b
+    ```
+    Good balance of speed and quality for most hardware. This is the default.
+  </Tab>
+  <Tab title="llama3.2:1b">
+    ```bash
+    OLLAMA_LLM_MODEL=llama3.2:1b
+    ```
+    Fastest option with the lowest memory footprint. Response quality is reduced.
+  </Tab>
+  <Tab title="gemma3:4b">
+    ```bash
+    OLLAMA_LLM_MODEL=gemma3:4b
+    ```
+    Google's Gemma 3 4B model. Comparable quality to `llama3.2:3b` with a different style.
+  </Tab>
+  <Tab title="qwen:4b">
+    ```bash
+    OLLAMA_LLM_MODEL=qwen:4b
+    ```
+    Alibaba's Qwen 4B model. A reasonable alternative if the others are unavailable.
+  </Tab>
+</Tabs>
+
+<Note>
+Make sure the model is pulled locally before starting MeReader:
+
+```bash
+ollama pull llama3.2:3b
+ollama pull nomic-embed-text:latest
+```
+</Note>
+
+## Storage paths
+
+MeReader stores all persistent data under `data/` by default. Directories are created automatically on startup.
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `UPLOAD_DIR` | `data/uploads` | Stores original EPUB files after upload. |
+| `CONTENT_DIR` | `data/contents` | Stores parsed chapter content extracted from EPUBs. |
+| `COVER_DIR` | `data/covers` | Stores cover images extracted from EPUBs. |
+
+## Database settings
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `SQLITE_DB_FILE` | `data/mereader.db` | Path to the SQLite database file used for books and reading progress. |
+| `QDRANT_LOCATION` | `data/qdrant` | Directory for the local Qdrant vector store. |
+| `QDRANT_COLLECTION_NAME` | `mereader_books` | Name of the Qdrant collection where embeddings are stored. |
+| `QDRANT_VECTOR_SIZE` | `768` | Dimensionality of embedding vectors. Must match the output of `OLLAMA_EMBEDDING_MODEL`. Do not change unless you switch embedding models. |
+
+<Warning>
+Changing `QDRANT_VECTOR_SIZE` after books have been indexed will break vector search. If you switch embedding models, delete `data/qdrant/` and re-upload your books to rebuild the index.
+</Warning>
+
+## RAG tuning
+
+These settings control the retrieval and generation pipeline used by the AI assistant. The defaults work well for most books and models.
+
+### Chunking
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `CHUNK_SIZE` | `400` | Number of characters per text chunk when indexing book content. Smaller values give more precise retrieval; larger values provide more context per chunk. |
+| `CHUNK_OVERLAP` | `100` | Number of characters shared between consecutive chunks. Prevents relevant content from being split across chunk boundaries. |
+| `LOCATION_CHUNK_SIZE` | `1000` | Characters per location unit. Used to calculate reading progress percentages and location boundaries for spoiler-free retrieval. |
+
+### Retrieval
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `BM25_WEIGHT` | `0.4` | Weight assigned to BM25 keyword scores when combining with vector scores. The remaining `1 - BM25_WEIGHT` (0.6) is assigned to vector results. |
+| `BM25_RESULTS_LIMIT` | `10` | Maximum number of results returned by the BM25 keyword search. |
+| `BM25_INDEX_CACHE_DIR` | `data/bm25_cache` | Directory where BM25 index files are cached to disk. |
+| `CONTENT_THRESHOLD` | `0.45` | Minimum similarity score for content chunks to be included in retrieval results. |
+| `SUMMARY_THRESHOLD` | `0.55` | Minimum similarity score for summary chunks (higher threshold since summaries are more general). |
+| `INITIAL_CONTENT_LIMIT` | `100` | Maximum number of content candidates before reranking. |
+| `INITIAL_SUMMARY_LIMIT` | `10` | Maximum number of summary candidates before reranking. |
+
+### Reranking and context
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `RERANK_TRIGGER_LIMIT` | `10` | Minimum number of unique results required to trigger LLM reranking. Reranking also requires the query to be longer than 3 words. |
+| `MAX_RESULTS_TO_RERANK` | `40` | Maximum number of results passed to the reranker. |
+| `FINAL_CONTEXT_LIMIT` | `25` | Number of top results used to build the LLM context after reranking. |
+| `MAX_CONTEXT_TOKENS` | `5000` | Approximate token limit for the context passed to the LLM. |
+
+## Full .env example
+
+```bash
+# backend/.env
+
+# Ollama
+OLLAMA_BASE_URL=http://localhost:11434
+OLLAMA_LLM_MODEL=llama3.2:3b
+OLLAMA_EMBEDDING_MODEL=nomic-embed-text:latest
+
+# Storage
+UPLOAD_DIR=data/uploads
+CONTENT_DIR=data/contents
+COVER_DIR=data/covers
+
+# Database
+SQLITE_DB_FILE=data/mereader.db
+QDRANT_LOCATION=data/qdrant
+QDRANT_COLLECTION_NAME=mereader_books
+QDRANT_VECTOR_SIZE=768
+
+# Chunking
+CHUNK_SIZE=400
+CHUNK_OVERLAP=100
+
+# RAG retrieval
+BM25_WEIGHT=0.4
+CONTENT_THRESHOLD=0.45
+FINAL_CONTEXT_LIMIT=25
+MAX_CONTEXT_TOKENS=5000
+```

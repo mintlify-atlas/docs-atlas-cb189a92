@@ -1,0 +1,58 @@
+---
+title: "API overview"
+description: "Overview of the MeReader REST API"
+---
+
+MeReader exposes a REST API that the frontend uses to manage books, serve content, track reading progress, and run AI queries against locally-running LLMs. The API is served by a FastAPI application and is intended for local use only — no authentication is required.
+
+## Base URL
+
+```
+http://localhost:8000
+```
+
+## Route groups
+
+| Prefix | Description |
+|---|---|
+| `/api/books` | Upload, retrieve, list, and delete books |
+| `/api/content` | Serve chapter HTML, images, and text at specific locations |
+| `/api/progress` | Read, update, and reset per-book reading progress |
+| `/api/query` | Ask AI questions about a book using Ollama |
+
+## Authentication
+
+No authentication is required. The API binds to `localhost` and is not intended to be exposed to external networks.
+
+## Content types
+
+Most endpoints accept and return `application/json`. The book upload endpoint uses `multipart/form-data`.
+
+| Operation | Content-Type |
+|---|---|
+| Most requests | `application/json` |
+| Upload a book (`POST /api/books/upload`) | `multipart/form-data` |
+
+## Interactive docs
+
+FastAPI generates interactive documentation automatically:
+
+- **Swagger UI** — [http://localhost:8000/docs](http://localhost:8000/docs)
+- **ReDoc** — [http://localhost:8000/redoc](http://localhost:8000/redoc)
+
+## Error responses
+
+Errors are returned as standard HTTP status codes with a JSON body containing a `detail` field.
+
+```json
+{
+  "detail": "Book with ID abc123 not found"
+}
+```
+
+| Status code | Meaning |
+|---|---|
+| `400 Bad Request` | Invalid input (e.g. non-EPUB file, missing reading progress) |
+| `404 Not Found` | The requested resource does not exist |
+| `503 Service Unavailable` | Ollama is not running (query endpoint only) |
+| `500 Internal Server Error` | Unexpected server-side error |

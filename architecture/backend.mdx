@@ -1,0 +1,189 @@
+---
+title: "Backend architecture"
+description: "FastAPI backend structure, services, and data storage"
+---
+
+The MeReader backend is a Python [FastAPI](https://fastapi.tiangolo.com/) application. It exposes a REST API consumed by the Vue.js frontend, manages two storage systems (SQLite and Qdrant), and delegates AI work to a locally-running Ollama server.
+
+## Application setup
+
+The entry point is `app/api/main.py`. On startup it:
+
+1. Initialises the SQLite database schema (`initialise_db()`).
+2. Mounts CORS middleware allowing all origins, methods, and headers — required for the Tauri frontend to communicate with the local server.
+3. Registers four route groups.
+
+```python
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(books.router,    prefix="/api/books",    tags=["Books"])
+app.include_router(content.router,  prefix="/api/content",  tags=["Content"])
+app.include_router(progress.router, prefix="/api/progress", tags=["Reading Progress"])
+app.include_router(query.router,    prefix="/api/query",    tags=["AI Queries"])
+```
+
+## API routes
+
+| Prefix | Tag | Responsibility |
+| --- | --- | --- |
+| `/api/books` | Books | Upload, list, retrieve, and delete books |
+| `/api/content` | Content | Serve chapter HTML, images, and full book content |
+| `/api/progress` | Reading Progress | Get, update, and reset per-book reading progress |
+| `/api/query` | AI Queries | Submit questions, receive RAG-generated answers |
+
+## Service layer
+
+Business logic lives in `app/services/`. Each service is instantiated as a module-level singleton.
+
+<CardGroup cols={2}>
+  <Card title="BookService" icon="book-open">
+    Parses EPUB files using `ebooklib` and `BeautifulSoup`. Extracts metadata, cover images, chapter content, and calculates location values. Saves chapter HTML files to disk and writes `Book` and `Chapter` records to SQLite.
+  </Card>
+  <Card title="EmbeddingService" icon="layers">
+    Processes book content for retrieval. Chunks chapter text into 400-character segments (100-character overlap), generates embeddings via Ollama in batches of up to 120, stores vectors in Qdrant, creates location-span summaries, and builds the BM25 index. All indexing happens as a background task after upload.
+  </Card>
+  <Card title="RAGService" icon="sparkles">
+    Orchestrates the full retrieval-augmented generation pipeline. Expands queries, runs BM25 and vector searches, normalises and deduplicates results, optionally reranks with the LLM, assembles context, and calls Ollama for the final answer.
+  </Card>
+  <Card title="OllamaService" icon="cpu">
+    Thin async HTTP client over the Ollama REST API (`localhost:11434`). Provides `generate_embedding()`, `generate_embeddings_batch()`, and `generate_completion()`. Supports streaming responses.
+  </Card>
+  <Card title="BM25Service" icon="magnifying-glass">
+    Loads the pre-built BM25Okapi index for a book from disk, tokenises the query with NLTK, scores all chunks, filters by location boundary, and returns the top results (default limit: 10).
+  </Card>
+  <Card title="LocationService" icon="map-pin">
+    Converts between character counts and location integers. One location unit equals 1000 characters (`LOCATION_CHUNK_SIZE`). Used to calculate chapter boundaries and enforce reading-progress filters on all search operations.
+  </Card>
+  <Card title="ContentService" icon="file-text">
+    Processes raw EPUB HTML into clean chapter HTML. Creates the book index file and metadata JSON file written alongside the chapter HTML in `data/contents/<book_id>/`.
+  </Card>
+</CardGroup>
+
+## Data storage
+
+### SQLite (metadata)
+
+MeReader uses SQLite via SQLAlchemy. The database file is at `data/mereader.db` (configurable via `SQLITE_DB_FILE`).
+
+**`Book` model** — one row per uploaded book:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` | String (UUID) | Primary key |
+| `title` | String | Extracted from EPUB DC metadata |
+| `author` | String | Extracted from EPUB DC metadata |
+| `file_path` | String | Path to the original `.epub` file |
+| `content_path` | String | Path to the extracted content directory |
+| `cover_path` | String | Path to the extracted cover JPEG |
+| `language` | String | EPUB language code |
+| `published_year` | Integer | Parsed from EPUB date metadata |
+| `publisher` | String | From EPUB DC publisher metadata |
+| `isbn` | String | From EPUB DC identifier metadata |
+| `description` | Text | From EPUB DC description metadata |
+| `content_length` | Integer | Total character count |
+| `total_locations` | Integer | Total number of location units |
+| `total_chapters` | Integer | Number of extracted chapters |
+
+**`Chapter` model** — one row per chapter:
+
+| Field | Description |
+| --- | --- |
+| `book_id` | FK to `books.id` |
+| `title` | Chapter title (from TOC or heading) |
+| `order` | Sort order |
+| `content_path` | Path to chapter HTML file |
+| `start_location` | First location index in this chapter |
+| `end_location` | Last location index in this chapter |
+
+**`ReadingProgress` model** — one row per book (unique on `book_id`):
+
+| Field | Description |
+| --- | --- |
+| `current_location` | Last-saved location index |
+| `current_chapter_id` | FK to `chapters.id` |
+| `completion_percentage` | 0.0–100.0 |
+| `last_read_at` | Timestamp, updated on each save |
+
+### Qdrant (vector embeddings)
+
+Qdrant runs as an embedded local instance with data persisted at `data/qdrant/`. The collection is named `mereader_books` and stores 768-dimensional vectors (the output dimension of `nomic-embed-text`).
+
+Each vector point carries metadata:
+
+```json
+{
+  "book_id": "<uuid>",
+  "chapter_id": "<id>",
+  "chapter_title": "Chapter One",
+  "chapter_order": 1,
+  "location": 42,
+  "completion_percentage": 18.5,
+  "text": "<chunk text>",
+  "content_type": "content"   // or "summary"
+}
+```
+
+All search queries include a `location <= location_boundary` filter to enforce reading-progress constraints.
+
+### BM25 index cache
+
+After a book is embedded, two files are written to `data/bm25_cache/`:
+
+- `<book_id>_bm25.pkl` — a serialised `BM25Okapi` index (rank-bm25) with tokenised chunks
+- `<book_id>_metadata.json` — JSON array of chunk metadata matching the index positions
+
+The BM25 index is loaded from disk on each query (not held in memory between requests).
+
+## Configuration
+
+All settings are in `app/core/config.py` using Pydantic `BaseSettings`. Values can be overridden via a `.env` file in the working directory.
+
+```python
+# Chunking
+CHUNK_SIZE: int = 400           # characters per chunk
+CHUNK_OVERLAP: int = 100        # overlap between adjacent chunks
+LOCATION_CHUNK_SIZE: int = 1000  # characters per location unit
+
+# BM25
+BM25_INDEX_CACHE_DIR: str = "data/bm25_cache"
+BM25_RESULTS_LIMIT: int = 10
+BM25_WEIGHT: float = 0.4
+
+# Qdrant
+QDRANT_LOCATION: str = "data/qdrant"
+QDRANT_COLLECTION_NAME: str = "mereader_books"
+QDRANT_VECTOR_SIZE: int = 768
+
+# Ollama
+OLLAMA_BASE_URL: str = "http://localhost:11434"
+OLLAMA_LLM_MODEL: str = "llama3.2:3b"
+OLLAMA_EMBEDDING_MODEL: str = "nomic-embed-text:latest"
+
+# RAG retrieval
+INITIAL_CONTENT_LIMIT: int = 100
+INITIAL_SUMMARY_LIMIT: int = 10
+CONTENT_THRESHOLD: float = 0.45
+SUMMARY_THRESHOLD: float = 0.55
+RERANK_TRIGGER_LIMIT: int = 10   # rerank if more unique results than this
+FINAL_CONTEXT_LIMIT: int = 25
+MAX_RESULTS_TO_RERANK: int = 40
+MAX_CONTEXT_TOKENS: int = 5000
+```
+
+<Note>
+The `create_directories` validator on `UPLOAD_DIR`, `CONTENT_DIR`, `COVER_DIR`, and `QDRANT_LOCATION` ensures those directories exist on startup. You can override any path by setting the corresponding environment variable before starting the server.
+</Note>
+
+## Background task for embedding
+
+When a book is uploaded, the route handler returns the new book record immediately and schedules embedding as a FastAPI `BackgroundTask`. This means the book appears in the library straight away, while indexing continues in the background. The frontend can display the book and allow reading before embedding finishes; AI queries will return empty results until indexing is complete.
+
+<Warning>
+Do not shut down the backend immediately after uploading a large book. The background embedding task must finish before AI queries can return meaningful results. Check logs for `Completed embedding for book <id>` to confirm completion.
+</Warning>

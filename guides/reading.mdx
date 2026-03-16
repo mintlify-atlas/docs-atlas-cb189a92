@@ -1,0 +1,93 @@
+---
+title: "Reading books"
+description: "Navigate your EPUB books with MeReader's reader interface"
+---
+
+Once you open a book from the library, MeReader loads the full reader interface with all navigation and customization controls available from a floating toolbar at the bottom of the screen.
+
+## Opening a book
+
+From the library, click any book card to open it in the reader. MeReader resumes from your last saved position automatically. If you haven't opened the book before, it starts at the first chapter.
+
+## Reader interface
+
+The reader presents book content in a centered, readable column (max 800px wide) with comfortable line spacing. The interface stays out of the way — the floating title bar at the top and the floating controls at the bottom only become visible when you hover over them.
+
+### Floating controls
+
+Hovering over the bottom of the screen reveals the control bar, which contains:
+
+<CardGroup cols={2}>
+  <Card title="Table of contents" icon="list">
+    Opens the TOC panel on the left side. Click the hamburger (Bars3) icon to toggle it.
+  </Card>
+  <Card title="Page navigation" icon="arrow-left-right">
+    Previous and next chapter buttons with the current reading progress percentage displayed between them.
+  </Card>
+  <Card title="AI assistant" icon="sparkles">
+    Opens the AI panel on the right. Ask questions about anything you've read so far.
+  </Card>
+  <Card title="Reading theme" icon="sun">
+    Switch between light, sepia, and dark themes using the sun, stack, and moon buttons.
+  </Card>
+</CardGroup>
+
+## Navigating a book
+
+<Steps>
+  <Step title="Turn pages">
+    Use the left and right chevron buttons in the floating control bar to move between chapters. You can also use the **left arrow** and **right arrow** keyboard keys, or press **Space** to scroll down (and advance to the next chapter when you reach the bottom).
+  </Step>
+  <Step title="Open the table of contents">
+    Click the hamburger icon (three horizontal lines) in the floating controls. A panel slides in from the left listing all chapters. The currently active chapter is highlighted. Click any chapter title to jump directly to it — the TOC panel closes automatically after navigation.
+  </Step>
+  <Step title="Jump to any chapter">
+    Click a chapter in the TOC. MeReader loads that chapter and scrolls to its beginning. If the chapter is already loaded, it scrolls in place without a reload.
+  </Step>
+  <Step title="Return to your library">
+    Hover over the top of the screen to reveal the floating title bar, then click the back arrow on the left. Your progress is saved before navigating away.
+  </Step>
+</Steps>
+
+## Reading progress
+
+Progress is displayed as a percentage in the center of the floating controls (e.g., `42%`). This reflects your position across the entire book, not just the current chapter.
+
+Progress is saved automatically with a 2-second debounce after each page or scroll event — you don't need to do anything manually. Progress is also saved immediately when you leave the reader.
+
+<Note>
+The percentage shown is based on your current location relative to the book's total location count. Each location unit corresponds to approximately 1,000 characters of content.
+</Note>
+
+## Reading themes
+
+MeReader supports three themes. Switch between them using the icon buttons in the theme selector, separated from the main controls by a vertical divider:
+
+<Tabs>
+  <Tab title="Light">
+    White background with dark text (`#333`). Best for bright environments.
+
+    Activated by clicking the sun icon.
+  </Tab>
+  <Tab title="Sepia">
+    Warm off-white background (`#f7f1e3`) with brown text (`#5f4b32`). Easier on the eyes for extended reading sessions.
+
+    Activated by clicking the stack (RectangleStack) icon.
+  </Tab>
+  <Tab title="Dark">
+    Dark background (`#1a1a1a`) with light text (`#f5f5f7`). Best for low-light environments.
+
+    Activated by clicking the moon icon.
+  </Tab>
+</Tabs>
+
+Theme preference is persisted via the theme store and applied consistently across the library and reader views.
+
+## Keyboard shortcuts
+
+| Key | Action |
+| --- | --- |
+| `→` | Next chapter |
+| `←` | Previous chapter |
+| `Space` | Scroll down one screen; advance to next chapter at end |
+| `Ctrl+Enter` | Submit AI query (when AI panel is focused) |

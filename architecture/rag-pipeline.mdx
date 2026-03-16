@@ -1,0 +1,273 @@
+---
+title: "RAG pipeline"
+description: "How MeReader retrieves relevant book passages to answer your questions"
+---
+
+When you ask a question in the AI panel, MeReader runs a multi-stage Retrieval-Augmented Generation (RAG) pipeline. The pipeline retrieves the most relevant passages from what you've read so far, then passes them to a local LLM to generate a spoiler-free answer.
+
+All logic lives in `app/services/rag_service.py` (`RAGService.process_query`).
+
+## Chunking strategy
+
+Before any query is possible, book content must be indexed. During ingestion, `EmbeddingService` splits each chapter's text into overlapping chunks:
+
+| Setting | Value | Effect |
+| --- | --- | --- |
+| `CHUNK_SIZE` | 400 characters | Maximum length of each indexed passage |
+| `CHUNK_OVERLAP` | 100 characters | Characters shared between adjacent chunks |
+
+The overlap ensures that sentences near chunk boundaries are still findable. A minimum chunk size of 100 characters is enforced — very short fragments (navigation items, headings) are skipped.
+
+Every chunk is stored twice: once as a raw content vector in Qdrant (`content_type=content`), and periodically as an LLM-generated summary vector (`content_type=summary`) approximately every 11 location units.
+
+## Location boundary enforcement
+
+Every search in the pipeline is filtered by a **location boundary** — the maximum location index corresponding to your current reading position. Passages from chapters you haven't reached are excluded from all retrieval steps. This is the mechanism that makes the assistant spoiler-free.
+
+The boundary is calculated from `ReadingProgress.current_location` before retrieval begins:
+
+```python
+location_boundary = location_service.calculate_location_boundary(
+    reading_progress.current_location,
+    book.total_locations or 100
+)
+
+if location_boundary <= 0:
+    raise AIQueryException("No reading progress for this book")
+```
+
+<Warning>
+If you haven't started reading a book (location = 0), the pipeline raises an error and returns no response. Open the book and read at least the first section before using the AI assistant.
+</Warning>
+
+## Pipeline steps
+
+<Steps>
+  <Step title="Query expansion">
+    Before embedding the original query, the LLM generates 2 alternative phrasings to broaden semantic coverage:
+
+    ```python
+    response = await ollama_service.generate_completion(
+        prompt=prompt,
+        temperature=0.3,
+        max_tokens=150
+    )
+    ```
+
+    The prompt asks the LLM to extract key entities, actions, and concepts — especially full character names and relevant attributes. The two alternative queries are parsed from a numbered list in the response. If expansion fails for any reason, the original query is used alone.
+  </Step>
+
+  <Step title="Query embedding">
+    The original query text is embedded using `nomic-embed-text` via Ollama, producing a 768-dimensional float vector. This vector is used for all subsequent vector search steps.
+
+    ```python
+    query_embedding = await embedding_service.embed_single_text(query)
+    ```
+  </Step>
+
+  <Step title="BM25 keyword search">
+    The pre-built BM25Okapi index for the book is loaded from disk. The query is tokenised with NLTK and scored against all indexed chunks.
+
+    - **Limit:** 10 results
+    - **Filter:** `location <= location_boundary`
+    - **Score normalisation:** raw BM25 scores are divided by the max score and scaled to 0.95
+    - Results are tagged `search_method = "bm25"`
+
+    BM25 is effective for exact keyword matches (character names, specific terms) that may score low on semantic similarity.
+  </Step>
+
+  <Step title="Vector search (content chunks)">
+    Qdrant is queried with the original query embedding:
+
+    - **Limit:** 15 results
+    - **Score threshold:** 0.6
+    - **Filter:** `location <= location_boundary`, `content_type = content`
+    - Results are tagged `search_method = "vector"`
+  </Step>
+
+  <Step title="Summary vector search">
+    A second Qdrant search retrieves location-span summaries — LLM-generated paragraph-level overviews stored during ingestion:
+
+    - **Limit:** 5 results
+    - **Score threshold:** 0.65 (higher threshold for summaries)
+    - **Filter:** `location <= location_boundary`, `content_type = summary`
+    - Results are tagged `search_method = "summary"`
+
+    Summaries provide broader contextual signals and are placed first in the assembled context string, before the detailed passages.
+  </Step>
+
+  <Step title="Expanded query vector searches">
+    For each of the (up to 2) expanded queries generated in step 1, a separate Qdrant search is run:
+
+    - **Limit:** 5 results per expanded query
+    - **Score threshold:** 0.5 (lower threshold to cast a wider net)
+    - **Filter:** `location <= location_boundary`
+    - Results are tagged `search_method = "expanded_vector"`
+  </Step>
+
+  <Step title="Score normalisation">
+    All results from the four search methods are pooled and their scores are normalised independently before merging. The normalisation applies per-method weights:
+
+    | Search method | Weight |
+    | --- | --- |
+    | BM25 | 0.4 |
+    | Vector (content) | 0.6 (= 1 − BM25_WEIGHT) |
+    | Summary | 0.4 |
+    | Expanded vector | 0.7 |
+
+    Each result's score is divided by its method's maximum score, then multiplied by the weight: `normalised = (score / max_score) × weight`.
+
+    <Note>
+    BM25 and vector weights are only applied when both methods return results. If only one method has results, its scores are not re-weighted.
+    </Note>
+  </Step>
+
+  <Step title="Deduplication">
+    Results are sorted by normalised score (descending) and deduplicated by the first 100 characters of their text:
+
+    ```python
+    text_key = result.get("text", "")[:100]
+    if text_key not in seen_texts:
+        seen_texts[text_key] = True
+        unique_results.append(result)
+    ```
+
+    This removes near-duplicate passages that appeared in multiple searches (for example, a chunk matched by both the original and an expanded query).
+  </Step>
+
+  <Step title="LLM reranking (conditional)">
+    If there are more than 8 unique results **and** the query has more than 3 words, the LLM scores the top 15 passages for relevance:
+
+    ```python
+    if len(unique_results) > 8 and len(query.split()) > 3:
+        reranked_results = await self._rerank_results(query, unique_results, book.title)
+    ```
+
+    The LLM receives each passage truncated to 200 characters and rates them 1–10 (10 = directly answers the query, 1 = unrelated):
+
+    ```python
+    response = await ollama_service.generate_completion(
+        prompt=prompt,
+        temperature=0.1,   # low temperature for deterministic scoring
+        max_tokens=200
+    )
+    ```
+
+    Scores are parsed from the response using the pattern `[index]: [score]`. Passages are re-sorted by `(rerank_score, original_score)` descending. Results ranked 16 and beyond are appended unchanged after the reranked top 15.
+  </Step>
+
+  <Step title="Context preparation">
+    The top results are selected for the LLM context:
+
+    - **With reranking:** top 25 results
+    - **Without reranking:** top 10 results
+
+    Passages are assembled into a structured context string:
+
+    ```
+    --- SECTION SUMMARIES ---
+    SUMMARY (Chapter: Chapter Three, Loc: 42):
+    <summary text>
+
+    --- DETAILED PASSAGES ---
+    PASSAGE 1 (Chapter: Chapter One, Loc: 12):
+    <chunk text>
+
+    PASSAGE 2 [KW] (Chapter: Chapter Two, Loc: 28):
+    <chunk text>   ← [KW] = from BM25 search
+
+    PASSAGE 3 [EX] (Chapter: Chapter One, Loc: 15):
+    <chunk text>   ← [EX] = from expanded query
+    ```
+
+    Summary passages are grouped first, followed by detailed passages in relevance order. Source markers `[KW]` and `[EX]` are appended to passage headers to identify BM25 and expanded-query results respectively.
+  </Step>
+
+  <Step title="LLM completion">
+    The assembled context, user question, and reading progress percentage are sent to Ollama for final answer generation:
+
+    ```python
+    response = await ollama_service.generate_completion(
+        prompt=prompt,
+        system_prompt=self.system_prompt,
+        temperature=0.7
+    )
+    ```
+
+    The prompt template is:
+
+    ```
+    BOOK CONTEXT INFORMATION:
+    <context string>
+
+    The user has read approximately <X.X>% of the book.
+    USER QUESTION: <query>
+
+    ANSWER:
+    ```
+  </Step>
+</Steps>
+
+## System prompt
+
+The LLM is guided by a detailed system prompt that enforces the assistant's persona and constraints:
+
+```
+You are MeReader's AI assistant, functioning as an insightful reading companion.
+```
+
+**Key constraints:**
+
+1. Base answers **solely** on the provided text excerpts. No outside knowledge.
+2. **Never reveal** plot points, character developments, or events beyond the user's reading progress.
+3. If the answer cannot be found in the excerpts, state clearly: *"Based on the text up to this point, the information needed to answer isn't available."*
+4. **Do not mention** excerpts, passages, context, or internal system mechanics in the response.
+5. When citing sources, refer only to chapter numbers — not passage numbers.
+6. **Avoid introductory fluff** such as *"In the provided context..."* or *"Based on the passages..."*. State findings directly.
+7. Ensure all mentioned relationships and facts are explicitly present or directly supportable from the excerpts.
+
+**Analytical tone guidelines:**
+- Identify relevant textual details and link character analysis back to specific actions, words, or thoughts in the excerpts.
+- Discuss mood, tone, character actions, stated/implied intent, and plot developments.
+- Remain factual and cautious about ambiguity — state clearly what is known versus implied.
+- When excerpts provide clear, unambiguous facts, state them confidently.
+
+<Tip>
+The system prompt deliberately avoids the word "excerpts" in the final response. If the AI assistant ever mentions its context or system, that is a prompt adherence issue with the underlying model, not a bug in the pipeline.
+</Tip>
+
+## Response format
+
+The pipeline returns a structured response to the frontend:
+
+```json
+{
+  "response": "<generated answer text>",
+  "context_used": [
+    {
+      "text": "<passage text>",
+      "chapter_title": "Chapter One",
+      "location": 12,
+      "relevance_score": 0.84,
+      "search_method": "vector",
+      "content_type": "content"
+    }
+  ],
+  "query": "<original query>",
+  "book_title": "<book title>",
+  "location_boundary": 45,
+  "progress_boundary": 18.5
+}
+```
+
+The `context_used` array powers the "Relevant Passages" section in the AI panel, where each passage shows its chapter, a colour-coded relevance badge, and the excerpt text.
+
+## Failure handling
+
+| Failure point | Behaviour |
+| --- | --- |
+| Query expansion fails | Falls back to original query only; no error raised |
+| BM25 search fails | Logged as error; BM25 results omitted; pipeline continues |
+| Reranking fails | Logged as error; unranked results used |
+| No unique results after all searches | Returns a fixed fallback message (no LLM call) |
+| Qdrant or embedding error | Raises `AIQueryException`; 500 response to frontend |
