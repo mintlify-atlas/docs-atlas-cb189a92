@@ -1,0 +1,115 @@
+{
+  "projectType": "general",
+  "projectName": "MeReader",
+  "projectDescription": "A local LLM-powered EPUB e-reader that lets you ask AI questions about books while respecting your reading progress.",
+  "theme": "almond",
+  "primaryColor": "#4F6AF0",
+  "lightColor": "#EEF1FD",
+  "darkColor": "#1E2A6E",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": ["introduction", "quickstart"]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/reading",
+              "guides/ai-assistant",
+              "guides/library-management",
+              "guides/configuration",
+              "guides/desktop-app"
+            ]
+          },
+          {
+            "group": "Architecture",
+            "pages": [
+              "architecture/overview",
+              "architecture/backend",
+              "architecture/frontend",
+              "architecture/rag-pipeline"
+            ]
+          },
+          {
+            "group": "Troubleshooting",
+            "pages": ["troubleshooting/faq", "troubleshooting/common-issues"]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Overview",
+            "pages": ["api/overview"]
+          },
+          {
+            "group": "Books",
+            "pages": [
+              "api/books/list",
+              "api/books/get",
+              "api/books/upload",
+              "api/books/delete",
+              "api/books/cover"
+            ]
+          },
+          {
+            "group": "Content",
+            "pages": [
+              "api/content/chapter",
+              "api/content/chapter-by-location",
+              "api/content/book-content",
+              "api/content/text-at-location",
+              "api/content/image"
+            ]
+          },
+          {
+            "group": "Reading Progress",
+            "pages": [
+              "api/progress/get",
+              "api/progress/update",
+              "api/progress/reset"
+            ]
+          },
+          {
+            "group": "AI Queries",
+            "pages": ["api/query/ask"]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "EPUB file upload and library management",
+    "In-browser EPUB reader with chapter navigation",
+    "Local LLM integration via Ollama (no cloud required)",
+    "AI assistant that answers questions scoped to reading progress",
+    "Hybrid RAG pipeline combining BM25 and vector search with Qdrant",
+    "Reading progress tracking with location-based resumption",
+    "Light, sepia, and dark reading themes",
+    "Desktop app via Tauri (cross-platform)",
+    "Background embedding of book content after upload",
+    "Spoiler-free responses — AI only references content read so far"
+  ],
+  "publicApiSurface": [
+    "GET /api/books/ — List all books",
+    "GET /api/books/{book_id} — Get book details and chapters",
+    "POST /api/books/upload — Upload an EPUB file",
+    "DELETE /api/books/{book_id} — Delete a book",
+    "GET /api/books/cover/{book_id} — Get book cover image",
+    "GET /api/content/chapter/{book_id}/{chapter_id} — Get chapter content",
+    "GET /api/content/chapter-by-location/{book_id}/{location} — Get chapter at location",
+    "GET /api/content/book-content/{book_id} — Get all chapters with content",
+    "GET /api/content/text-at-location/{book_id}/{location} — Get text at a specific location",
+    "GET /api/content/image/{book_id}/{image_name} — Serve an embedded book image",
+    "GET /api/content/index/{book_id} — Get the book index HTML",
+    "GET /api/progress/{book_id} — Get reading progress",
+    "PUT /api/progress/{book_id} — Update reading progress",
+    "POST /api/progress/{book_id}/reset — Reset reading progress",
+    "POST /api/query/ask/{book_id} — Ask an AI question about a book"
+  ]
+}
